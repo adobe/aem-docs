@@ -306,19 +306,17 @@ function schemaDescription(source, model, seen = new Set()) {
 }
 
 /**
- * Render a `table` block: a real table whose first row is the column header row.
- * Section-level tables are found by `decorateBlocks()`. Tables nested in responses, schemas,
- * or disclosures are not, so they are emitted already marked as blocks for `loadSection()`.
- * A `{ rowHeader, labelledBy }` cell becomes a row header named by the element with that ID.
+ * Render a `table` block in authored block markup: one `div` per row, one `div` per cell.
+ * The table block makes the first row column headers and the first column row headers; a
+ * row header is named by the first element with an ID in its cell (a field name).
+ * Every generated table is emitted already marked as a block for `loadSection()`, and none is
+ * a direct child of a section, so `decorateBlocks()` never wraps its cells in paragraphs.
+ * Callers that place a table at section level wrap it in a `<section>`.
  */
-function tableBlock(rows, className = '', nested = false) {
-  const cell = (c) => (typeof c === 'object'
-    ? `<th scope="row" aria-labelledby="${attr(c.labelledBy)}">${c.rowHeader}</th>`
-    : `<td>${c}</td>`);
-  const tr = (r) => `      <tr>${r.map(cell).join('')}</tr>`;
-  const body = rows.map(tr).join('\n');
-  const block = nested ? ' block" data-block-name="table' : '';
-  return `<div class="table${className ? ` ${className}` : ''}${block}">\n    <table>\n${body}\n    </table>\n  </div>`;
+function tableBlock(rows, className = '') {
+  const row = (cells) => `    <div>${cells.map((cell) => `<div>${cell}</div>`).join('')}</div>`;
+  return `<div class="table${className ? ` ${className}` : ''} block" data-block-name="table">\n${
+    rows.map(row).join('\n')}\n  </div>`;
 }
 
 const jsonValue = (value) => `<code>${esc(JSON.stringify(value))}</code>`;
@@ -589,10 +587,8 @@ function schemaFields(source, model, state, options) {
   content.push(metadataList(tableRow
     ? flow : [...(options.leading ?? []), ...grouped.identity, ...flow]));
   if (ownExamples.disclosure) content.push(ownExamples.disclosure);
-  const identityCell = tableRow && {
-    rowHeader: `<div class="identity">${options.identity.name}${metadataList(grouped.identity)}</div>`,
-    labelledBy: options.identity.id,
-  };
+  const identityCell = tableRow
+    && `<div class="identity">${options.identity.name}${metadataList(grouped.identity)}</div>`;
   const render = () => (tableRow ? [identityCell, content.join('\n')] : content.join('\n'));
   if (options.seen.has(source)) {
     const href = node.reference?.url ?? `${state.pageUrl}${fragmentLink(options.seen.get(source))}`;
@@ -672,7 +668,7 @@ function schemaFields(source, model, state, options) {
   ));
   if (children.length) {
     const fields = options.propertyTable
-      ? tableBlock([['Property', 'Description'], ...children], 'fields', true)
+      ? tableBlock([['Property', 'Description'], ...children], 'fields')
       : `<section>${children.join('\n')}</section>`;
     content.push(options.parts.length ? disclosure(`Child properties (${children.length})`, fields)
       : fields);
@@ -943,15 +939,14 @@ function parameterIdentity(parameter, model) {
     }).identity)}</div>`;
 }
 
-function paramsTable(params, where, model, pageUrl) {
+/** One parameter location's heading and table, grouped in a section; '' when it has none. */
+function paramsSection(params, where, heading, model, pageUrl) {
   const rows = [['Parameter', 'Description']];
   params.filter((x) => x.in === where).forEach((p) => {
-    rows.push([
-      { rowHeader: parameterIdentity(p, model), labelledBy: p.context },
-      parameterContent(p, model, pageUrl),
-    ]);
+    rows.push([parameterIdentity(p, model), parameterContent(p, model, pageUrl)]);
   });
-  return rows.length === 1 ? '' : tableBlock(rows, 'fields');
+  if (rows.length === 1) return '';
+  return `<section class="parameters">\n<h2>${heading}</h2>\n${tableBlock(rows, 'fields')}\n</section>`;
 }
 
 /** Header-description table for a response's headers, or '' when none. */
@@ -959,12 +954,9 @@ function headersTable(headers, model, pageUrl) {
   if (!headers.length) return '';
   const rows = [['Header', 'Description']];
   headers.forEach((header) => {
-    rows.push([
-      { rowHeader: parameterIdentity(header, model), labelledBy: header.context },
-      parameterContent(header, model, pageUrl),
-    ]);
+    rows.push([parameterIdentity(header, model), parameterContent(header, model, pageUrl)]);
   });
-  return tableBlock(rows, 'headers fields', true);
+  return tableBlock(rows, 'headers fields');
 }
 
 /**
@@ -1069,14 +1061,15 @@ function renderOperationPage(op, model) {
   }
 
   content.push(securityContent(op.security));
-  const pathTable = paramsTable(params, 'path', model, op.url);
-  if (pathTable) content.push('<h2>Path parameters</h2>', pathTable);
-  const queryTable = paramsTable(params, 'query', model, op.url);
-  if (queryTable) content.push('<h2>Query parameters</h2>', queryTable);
-  const headerTable = paramsTable(params, 'header', model, op.url);
-  if (headerTable) content.push('<h2>Request headers</h2>', headerTable);
-  const cookieTable = paramsTable(params, 'cookie', model, op.url);
-  if (cookieTable) content.push('<h2>Cookie parameters</h2>', cookieTable);
+  [
+    ['path', 'Path parameters'],
+    ['query', 'Query parameters'],
+    ['header', 'Request headers'],
+    ['cookie', 'Cookie parameters'],
+  ].forEach(([where, heading]) => {
+    const section = paramsSection(params, where, heading, model, op.url);
+    if (section) content.push(section);
+  });
 
   const request = op.requestBody;
   if (request) {
@@ -1254,7 +1247,7 @@ function renderSchemaIndex(model) {
   return renderPage('Schema index', 'Reusable API schemas', [
     '<h1 id="schema-index">Schema index</h1>',
     `<p>${model.schemas.length} canonical schemas.</p>`,
-    tableBlock(rows, 'schema-index'),
+    `<section>\n${tableBlock(rows, 'schema-index')}\n</section>`,
   ].join('\n'), model, `${model.baseUrl}/schemas`);
 }
 

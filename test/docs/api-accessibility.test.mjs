@@ -1,81 +1,39 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import decorateTable from '../../blocks/table/table.js';
 import { renderSite } from '../../scripts/docs/openapi-to-html.mjs';
 import {
   bundles, ids, links, readBundle, tables,
 } from './helpers.mjs';
 
-test('nested tables are emitted as table blocks and use existing column-header decoration', async () => {
+test('generated tables are table blocks with column headers and field-named row headers', async () => {
   const bundle = await readBundle('api');
   const html = Object.values(renderSite(bundle, { version: 'api' })).join('\n');
   const generated = tables(html);
   assert.equal(generated.length, (html.match(/<div class="table /g) ?? []).length);
-  generated.forEach(({ rows, rowHeaders }) => {
+  generated.forEach(({ rows, rowHeaders, blockName }) => {
+    assert.equal(blockName, 'table', 'Every table is emitted already marked as a block');
     assert.ok(rows.length >= 2, 'A header row and at least one body row');
     rows.forEach((cells) => assert.equal(cells.length, 2, 'Every row has two cells'));
     assert.equal(rows[0][1], 'Description');
-    assert.equal(rowHeaders[0], null, 'The column header row is decorated by the table block');
+    assert.equal(rowHeaders[0], null, 'The first row holds column headers');
+    rowHeaders.slice(1).forEach((label) => assert.notEqual(label, null, 'Every body row starts with a row header'));
     if (rows[0][0] === 'Schema') return;
     rows.slice(1).forEach((cells, index) => {
       const label = rowHeaders[index + 1];
-      assert.ok(label, 'Field rows start with a labelled row header');
+      assert.ok(label, 'Field rows are named by their field');
       assert.ok(cells[0].includes(` id="${label}"`), `Row header is named by its own field: ${label}`);
     });
   });
   const kind = (label) => generated.filter(({ rows }) => rows[0][0] === label);
-  [['Header', 'headers fields block'], ['Property', 'fields block']].forEach(([label, classes]) => {
+  [['Header', 'headers fields block'], ['Property', 'fields block'], ['Parameter', 'fields block'],
+    ['Schema', 'schema-index block']].forEach(([label, classes]) => {
     assert.ok(kind(label).length, `${label} tables are generated`);
-    kind(label).forEach((table) => {
-      assert.equal(table.classes, classes, 'Nested tables are emitted as blocks');
-      assert.equal(table.attributes, 'data-block-name="table"');
-    });
-  });
-  assert.ok(kind('Parameter').length);
-  kind('Parameter').forEach((table) => {
-    assert.equal(table.classes, 'fields', 'Section-level tables are left to decorateBlocks');
-    assert.equal(table.attributes, '');
+    kind(label).forEach((table) => assert.equal(table.classes, classes, label));
   });
   assert.deepEqual(
     [...new Set(generated.map(({ rows }) => rows[0][0]))].sort(),
     ['Header', 'Parameter', 'Property', 'Schema'],
   );
-
-  const headers = [];
-  const contents = [{ tagName: 'H4', id: 'request-body-application-json-name' }, { tagName: 'DL' }];
-  const row = {
-    cells: [{ childNodes: contents }, { childNodes: [{ tagName: 'P' }] }],
-  };
-  const block = {
-    querySelectorAll(selector) {
-      assert.equal(selector, 'tr');
-      return [{
-        cells: ['Property', 'Description'].map((text) => ({
-          childNodes: [text],
-          replaceWith(header) { headers.push(header); },
-        })),
-      }, row];
-    },
-  };
-  const original = global.document;
-  global.document = {
-    createElement(tag) {
-      assert.equal(tag, 'th');
-      return { append(...children) { this.children = children; } };
-    },
-  };
-  try {
-    decorateTable(block);
-    assert.deepEqual(
-      headers.map((header) => [header.scope, header.children[0]]),
-      [['col', 'Property'], ['col', 'Description']],
-    );
-    assert.equal(row.cells[0].childNodes, contents);
-    assert.equal(row.cells[0].childNodes[0].id, 'request-body-application-json-name');
-  } finally {
-    if (original === undefined) delete global.document;
-    else global.document = original;
-  }
 });
 
 function document() {

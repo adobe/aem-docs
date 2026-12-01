@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Table block tests</title>
+    <link rel="stylesheet" href="/styles/styles.css">
+  </head>
+  <body>
+    <main>
+      <div>
+        <h1>Table block tests</h1>
+        <pre id="results" role="status">Running...</pre>
+      </div>
+      <div id="fixtures"></div>
+    </main>
+    <script type="module">
+      import { assert, run } from '/test/harness.js';
+      import { decorateBlock, loadBlock } from '/scripts/aem.js';
+
+      document.body.classList.add('appear');
+
+      // the authored markup a document delivers: one div per row, one div per cell
+      const authored = (variants) => {
+        const block = document.createElement('div');
+        block.className = ['table', ...variants].join(' ');
+        block.innerHTML = `
+          <div><div><strong>Command</strong></div><div><strong>Purpose</strong></div><div><strong>Runs in CI</strong></div></div>
+          <div><div><code>npm run lint</code></div><div>ESLint and Stylelint</div><div>Yes</div></div>
+          <div><div><code>npm test</code></div><div>Node tests</div><div></div></div>
+          <div><div><code>npm run preview:api</code></div><div>Local preview</div></div>`;
+        const wrapper = document.createElement('div');
+        wrapper.append(block);
+        document.getElementById('fixtures').append(wrapper);
+        return block;
+      };
+
+      // generated tables arrive already marked as blocks and are only loaded
+      const decorated = async (block, { generated = false } = {}) => {
+        if (!generated) decorateBlock(block);
+        await loadBlock(block);
+        const table = block.querySelector('table');
+        assert(table && block.children.length === 1 && block.firstElementChild === table,
+          `${block.className}: the rows become the block's only table`);
+        return table;
+      };
+
+      // each row as cell kinds: th/col, th/row or td
+      const shape = (table) => [...table.querySelectorAll('tr')].map((row) => [...row.children]
+        .map((cell) => (cell.tagName === 'TH' ? `th/${cell.scope}` : 'td')).join(' '));
+
+      const both = ['th/col th/col th/col', 'th/row td td', 'th/row td td', 'th/row td'];
+      const rowOnly = ['td td td', 'td td td', 'td td td', 'td td'];
+
+      await run(async () => {
+        const plain = await decorated(authored([]));
+        assert(JSON.stringify(shape(plain)) === JSON.stringify(both),
+          `Default: column headers and row headers, got ${shape(plain)}`);
+        assert(plain.tHead?.rows.length === 1 && plain.tBodies[0].rows.length === 3,
+          'Default: the header row is the table head');
+        const [corner, purpose] = plain.rows[0].cells;
+        assert(corner.querySelector('strong')?.textContent === 'Command' && purpose.textContent === 'Purpose',
+          'Header cells keep their authored content');
+        assert(plain.rows[1].cells[0].querySelector('code')?.textContent === 'npm run lint',
+          'Row headers keep their authored content');
+        assert(plain.rows[2].cells.length === 3 && plain.rows[2].cells[2].textContent.trim() === '',
+          'Empty cells are kept');
+        assert(plain.rows[3].cells.length === 2, 'Short rows keep the cells they have');
+        assert(!plain.querySelector('[aria-labelledby]'), 'Row headers without an identified element are named by their content');
+        assert(getComputedStyle(plain).borderCollapse === 'collapse'
+          && getComputedStyle(plain.rows[1].cells[1].lastElementChild).marginBlockEnd === '0px',
+          'Block styles apply, and wrapped cell text has no trailing margin');
+
+        const noRow = await decorated(authored(['no-header-row']));
+        assert(JSON.stringify(shape(noRow)) === JSON.stringify(['th/row td td', 'th/row td td', 'th/row td td', 'th/row td']),
+          `no-header-row: row headers only, got ${shape(noRow)}`);
+        assert(!noRow.tHead, 'no-header-row: no table head');
+
+        const noCol = await decorated(authored(['no-header-col']));
+        assert(JSON.stringify(shape(noCol)) === JSON.stringify(['th/col th/col th/col', 'td td td', 'td td td', 'td td']),
+          `no-header-col: column headers only, got ${shape(noCol)}`);
+
+        const none = await decorated(authored(['no-headers']));
+        assert(JSON.stringify(shape(none)) === JSON.stringify(rowOnly), `no-headers: no headers, got ${shape(none)}`);
+        const combined = await decorated(authored(['no-header-row', 'no-header-col']));
+        assert(JSON.stringify(shape(combined)) === JSON.stringify(shape(none)),
+          'no-header-row with no-header-col behaves exactly like no-headers');
+
+        const named = document.createElement('div');
+        named.className = 'table fields block';
+        named.dataset.blockName = 'table';
+        named.innerHTML = `
+          <div><div>Property</div><div>Description</div></div>
+          <div><div><div class="identity"><div class="field-name" id="field-name"><code>name</code></div><dl><dt>Type</dt><dd>string</dd></dl></div></div><div><p>The name.</p></div></div>`;
+        const holder = document.createElement('div');
+        holder.append(named);
+        document.getElementById('fixtures').append(holder);
+        const fields = await decorated(named, { generated: true });
+        assert(fields.rows[1].cells[0].firstElementChild.matches('.identity')
+          && fields.rows[1].cells[1].firstElementChild.matches('p'), 'Generated cells are not rewrapped');
+        const header = fields.rows[1].cells[0];
+        assert(header.scope === 'row' && header.getAttribute('aria-labelledby') === 'field-name'
+          && header.contains(document.getElementById('field-name')),
+          'A row header is named by its first identified element');
+
+        return [
+          'default: first row column headers, first column row headers, header row in thead',
+          'authored content, empty cells and short rows are kept; block styles apply',
+          'no-header-row, no-header-col and no-headers turn off their headers',
+          'no-header-row with no-header-col behaves exactly like no-headers',
+          'row headers are named by their first identified element',
+        ];
+      });
+    </script>
+  </body>
+</html>

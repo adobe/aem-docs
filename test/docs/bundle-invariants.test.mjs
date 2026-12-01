@@ -136,6 +136,16 @@ loaded.forEach(({
     });
   });
 
+  // a section-level block would be decorated by decorateBlocks(), which wraps cells in paragraphs
+  test(`${version}: every table is a marked block below section level`, () => {
+    pages(files).forEach(([name, html]) => {
+      parseHTML(html).document.querySelectorAll('div.table').forEach((table) => {
+        assert.ok(table.matches('.block[data-block-name="table"]'), `${name}: unmarked table`);
+        assert.notEqual(table.parentElement.parentElement?.tagName, 'MAIN', `${name}: section-level table`);
+      });
+    });
+  });
+
   test(`${version}: every page head carries head.html once, after the charset`, () => {
     const squash = (text) => text.replace(/\s+/g, ' ').trim();
     const once = [

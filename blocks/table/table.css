@@ -23,8 +23,14 @@
   font-weight: 700;
 }
 
+.table th[scope="row"],
 .table td {
   overflow-wrap: anywhere;
+}
+
+/* authored cell text arrives wrapped in paragraphs */
+.table :is(th, td) > :last-child {
+  margin-block-end: 0;
 }
 
 .table code {
