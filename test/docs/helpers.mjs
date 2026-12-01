@@ -2,6 +2,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseHTML } from 'linkedom';
+import decorateTable from '../../blocks/table/table.js';
 
 export const fixtures = process.env.API_CONTRACT_BASELINE_DIR
   || fileURLToPath(new URL('fixtures', import.meta.url));
@@ -62,23 +63,37 @@ export function responseSections(html) {
 }
 
 /**
- * Generated table blocks with their classes, block attributes and cell structure. `rows`
- * holds each row's cell contents; `rowHeaders` holds, per row, its leading row header's
- * `aria-labelledby` value, or null when the row starts with a data cell.
- * Generated tables never nest, so a non-greedy match finds each table's end.
+ * A parsed page whose table blocks are decorated by the real table block, as a browser shows
+ * them. The block uses the global `document`, so it points at this page while decorating.
+ * linkedom has no `table.rows` or `tr.cells`; query `tr` and use `children`.
  */
-export const tables = (html) => [
-  ...html.matchAll(/<div class="table([^"]*)"([^>]*)>\s*<table>([\s\S]*?)<\/table>/g),
-].map(([, classes, attributes, body]) => {
-  const rows = [...body.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(([, row]) => [
-    ...row.matchAll(/<(td|th)\b([^>]*)>([\s\S]*?)<\/\1>/g),
-  ]);
+export function dom(html) {
+  const { document } = parseHTML(html);
+  const previous = global.document;
+  global.document = document;
+  try {
+    document.querySelectorAll('div.table').forEach(decorateTable);
+  } finally {
+    if (previous === undefined) delete global.document;
+    else global.document = previous;
+  }
+  return document;
+}
+
+/**
+ * Generated table blocks as the table block decorates them. `classes` excludes `table`;
+ * `rows` holds each row's cell contents; `rowHeaders` holds, per row, its row header's
+ * `aria-labelledby` value ('' when unnamed), or null when the row starts with another cell.
+ */
+export const tables = (html) => [...dom(html).querySelectorAll('div.table')].map((block) => {
+  const rows = [...block.querySelector('table').children]
+    .flatMap((group) => [...group.children]).map((row) => [...row.children]);
   return {
-    classes: classes.trim(),
-    attributes: attributes.trim(),
-    rows: rows.map((cells) => cells.map(([, , , content]) => content)),
-    rowHeaders: rows.map(([first]) => (first?.[1] === 'th' && /\bscope="row"/.test(first[2])
-      ? (first[2].match(/aria-labelledby="([^"]*)"/)?.[1] ?? '') : null)),
+    classes: [...block.classList].filter((name) => name !== 'table').join(' '),
+    blockName: block.getAttribute('data-block-name'),
+    rows: rows.map((cells) => cells.map((cell) => cell.innerHTML)),
+    rowHeaders: rows.map(([first]) => (first?.tagName === 'TH' && first.getAttribute('scope') === 'row'
+      ? first.getAttribute('aria-labelledby') ?? '' : null)),
   };
 });
 
@@ -127,9 +142,6 @@ export function functionSource(source, name) {
   if (!match) throw Error(`${name} is no longer a top-level function declaration; update this test`);
   return match[0].replace(/^export /, '');
 }
-
-/** A parsed page. linkedom has no `table.rows` or `tr.cells`; query `tr` and use `children`. */
-export const dom = (html) => parseHTML(html).document;
 
 const inline = (node) => {
   if (node.nodeType === 3) return node.textContent.replace(/\s+/g, ' ');

@@ -24,7 +24,7 @@ function document(operation = {}, components = {}) {
 function page(operation, components) {
   return renderSite(document(operation, components), { version: 'api' })['make-thing/index.html'];
 }
-const parameterTables = (doc) => [...doc.querySelectorAll('.table.fields:not(.block)')];
+const parameterTables = (doc) => [...doc.querySelectorAll('section.parameters > .table.fields')];
 const headerTable = (doc) => doc.querySelector('.table.headers.fields.block');
 const identityList = ([identity]) => metadata(identity.querySelector('.identity > dl'));
 const has = (pairs, pair) => pairs.some(([term, value]) => term === pair[0] && value === pair[1]);
@@ -102,7 +102,7 @@ test('shared fields styling belongs only to parameter and response-header blocks
       .map(({ rows }) => rows[0].join(' | ')).sort(),
     ['Header | Description', 'Parameter | Description'],
   );
-  assert.match(files['schemas/index.html'], /class="table schema-index"/);
+  assert.ok(dom(files['schemas/index.html']).querySelector('section > .table.schema-index.block'));
 });
 
 test('parameter tables keep names and metadata before prose in two real cells', () => {
@@ -244,7 +244,7 @@ test('complex response headers retain schema disclosures, metadata and anchors',
       Config: { type: 'object', properties: { enabled: { type: 'boolean', default: false } } },
     },
   });
-  const table = html.match(/<div class="table headers fields block" data-block-name="table">([\s\S]*?)<\/table>/)[1];
+  const table = headerTable(dom(html)).innerHTML;
   assert.match(table, /id="response-200-header-config"/);
   assert.match(table, /<td><p>Header <strong>description<\/strong>\.<\/p>\s*<details class="children"><summary>Schema and constraints<\/summary>(?!<h[1-6])/);
   assert.match(table, /href="\/docs\/api\/schemas\/config">Config<\/a>/);
@@ -357,7 +357,7 @@ test('content-only parameters and boolean header schemas retain requiredness, re
     },
   });
   assert.match(html, /id="query-value">value<\/code><\/a><dl class="metadata"><div data-required="true"><dt>Required<\/dt><dd>yes/);
-  assert.match(html, /<\/th><td><p>Representation\.<\/p>[\s\S]*id="query-value-text-plain"/);
+  assert.match(dom(html).body.innerHTML, /<\/th><td><p>Representation\.<\/p>[\s\S]*id="query-value-text-plain"/);
   assert.match(html, /<dt>Type<\/dt><dd><code>any value<\/code>/);
   assert.match(html, /<dt>Type<\/dt><dd><code>no values<\/code>/);
 });
@@ -407,7 +407,7 @@ test('response sections keep source descriptions as prose after status-only head
       + `<span class="status-badge status-${family}">${status}</span></h3>`));
   });
   assert.match(html, /<\/h3>\s*<div class="description"><p>The document is returned as-is\. Its format is indicated by <code>Content-Type<\/code>\.<\/p>\s*<p>No response title is inferred\. Values such as &lt;raw&gt; remain escaped\.<\/p><\/div>/);
-  assert.match(html, /<div class="table headers fields block" data-block-name="table">\s*<table>/);
+  assert.match(html, /<div class="table headers fields block" data-block-name="table">\s*<div><div>Header<\/div>/);
   assert.match(html, /id="response-200-header-etag"/);
   assert.match(html, /id="response-200-body-application-json"/);
   assert.match(html, /id="response-200-body-application-json-id"/);
@@ -822,7 +822,7 @@ test('splits break runs like blank lines in fields, and keeps them in the schema
     }],
   }, { schemas: { Detail: { type: 'string', description: 'one<br><br>two' } } }), { version: 'api' });
   assert.match(files['make-thing/index.html'], /<p>one<\/p>\s*<p>two<\/p>/);
-  assert.match(files['schemas/index.html'], /<td>one<br><br>two<\/td>/);
+  assert.match(dom(files['schemas/index.html']).body.innerHTML, /<td>one<br><br>two<\/td>/);
 });
 
 test('renders the frozen Admin API and API Service break runs as paragraphs', async () => {
@@ -897,7 +897,7 @@ test('constraints and a single inline example share one metadata list in each de
   const doc = dom(html);
   const [filter, limit] = bodyRows(parameterTables(doc)[0]);
   const [header] = bodyRows(headerTable(doc));
-  const [status] = bodyRows(doc.querySelector('.table.fields.block:not(.headers)'));
+  const [status] = bodyRows(doc.querySelector('section.schema > .table.fields'));
   [filter, limit, header, status].forEach(([, content]) => {
     assert.equal(content.querySelectorAll('dl').length, 1);
   });

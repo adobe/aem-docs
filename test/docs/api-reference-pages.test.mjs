@@ -16,6 +16,10 @@ import {
 } from './helpers.mjs';
 
 const execute = promisify(execFile);
+
+/** A page's first decorated property table as HTML, skipping parameter and header tables. */
+const propertyTable = (html) => [...dom(html).querySelectorAll('.table.fields:not(.headers)')]
+  .find((table) => !table.closest('.parameters'))?.innerHTML;
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
 function document() {
@@ -194,14 +198,15 @@ test('keeps styled inventories as complete ordered lists and real schema tables'
   // landing links reuse the endpoint box without the operation page's copyable data-url
   assert.doesNotMatch(rootHtml, /data-url=|<p class="endpoint"/);
   const indexHtml = files['schemas/index.html'];
-  assert.match(indexHtml, /<div class="table schema-index">\s*<table>/);
-  assert.match(indexHtml, /<tr><td>Schema<\/td><td>Description<\/td><\/tr>/);
-  const rows = [...indexHtml.matchAll(/<tr><td><a href="([^"]+)">([^<]+)<\/a><\/td><td>([\s\S]*?)<\/td><\/tr>/g)];
+  const index = dom(indexHtml).querySelector('section > .table.schema-index.block');
+  assert.ok(index, 'The schema index is a table block');
+  const [heading, ...rows] = [...index.querySelectorAll('tr')].map((row) => [...row.children]);
+  assert.deepEqual(heading.map(textOf), ['Schema', 'Description']);
   assert.deepEqual(
-    rows.map(([, url, name]) => [url, name]),
+    rows.map(([name]) => [name.querySelector('a').getAttribute('href'), textOf(name)]),
     model.schemas.map((schema) => [schema.url, schema.name]),
   );
-  assert.equal(rows.find(([, , name]) => name === 'Undescribed')[3], '');
+  assert.equal(rows.find(([name]) => textOf(name) === 'Undescribed')[1].innerHTML, '');
   validateArtifacts(files, model);
 });
 
@@ -398,19 +403,13 @@ test('renders both full frozen AEM bundles with valid artifacts, metadata and ta
       files['schemas/site-config/index.html'],
       new RegExp(`href="/docs/${version}/schemas/access-config"`),
     );
-    const schemaTable = files['schemas/site-config/index.html']
-      .match(/<div class="table fields block" data-block-name="table">\s*<table>([\s\S]*?)<\/table>/);
-    const bodyTable = update.match(/<div class="table fields block" data-block-name="table">\s*<table>([\s\S]*?)<\/table>/);
+    const schemaTable = propertyTable(files['schemas/site-config/index.html']);
+    const bodyTable = propertyTable(update);
     assert.ok(schemaTable, `${version}: canonical SiteConfig table`);
     assert.ok(bodyTable, `${version}: request SiteConfig table`);
-    assert.equal(bodyTable[1].replaceAll('request-body-application-json', 'field'), schemaTable[1]);
+    assert.equal(bodyTable.replaceAll('request-body-application-json', 'field'), schemaTable);
     Object.entries(files).forEach(([name, html]) => {
-      let depth = 0;
-      [...html.matchAll(/<\/?table\b[^>]*>/g)].forEach(([tag]) => {
-        depth += tag.startsWith('</') ? -1 : 1;
-        assert.ok(depth >= 0 && depth <= 1, `${version}/${name}: nested or unbalanced table`);
-      });
-      assert.equal(depth, 0, name);
+      assert.doesNotMatch(html, /<table\b/, `${version}/${name}: tables are authored block markup`);
     });
     if (version === 'admin') {
       const request = files['batch-code/index.html'];
@@ -419,7 +418,7 @@ test('renders both full frozen AEM bundles with valid artifacts, metadata and ta
       assert.deepEqual(blocksOf(properties).slice(0, 4), ['summary', 'Change event payload', [
         ['Type', '`not specified`'], ['Required properties in this object', '`"changes"`'],
       ], 'div.table.fields.block']);
-      assert.match(request, /<div class="field-name" id="request-body-application-json-changes">[\s\S]*?<\/div><dl class="metadata"><div><dt>Type[\s\S]*?<\/dl><\/div><\/th><td><p>array of changes<\/p>/);
+      assert.match(dom(request).body.innerHTML, /<div class="field-name" id="request-body-application-json-changes">[\s\S]*?<\/div><dl class="metadata"><div><dt>Type[\s\S]*?<\/dl><\/div><\/th><td><p>array of changes<\/p>/);
       assert.match(request, /id="request-body-application-json-changes\[\]"/);
       assert.match(request, /id="request-body-application-json-\*"/);
       assert.match(request, /<section class="children"><p>Array items<\/p>/);
@@ -428,8 +427,8 @@ test('renders both full frozen AEM bundles with valid artifacts, metadata and ta
       const schema = files['schemas/change-event-body/index.html'];
       assert.match(schema, /<h1 id="schema">changeEventBody<\/h1>/);
       assert.match(schema, /<section class="schema"><p>Change event payload<\/p>\s*<dl class="metadata"><div><dt>Type<\/dt><dd><code>not specified<\/code>/);
-      const canonicalTable = schema.match(/<div class="table fields block" data-block-name="table">\s*<table>([\s\S]*?)<\/table>/)[1];
-      const requestTable = request.match(/<div class="table fields block" data-block-name="table">\s*<table>([\s\S]*?)<\/table>/)[1];
+      const canonicalTable = propertyTable(schema);
+      const requestTable = propertyTable(request);
       assert.equal(requestTable.replaceAll('request-body-application-json', 'field'), canonicalTable);
       ['field-source', 'field-baseRef', 'field-changes', 'field-changes[]', 'field-*']
         .forEach((id) => assert.ok(ids(schema).includes(id), id));

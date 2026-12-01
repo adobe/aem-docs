@@ -99,9 +99,9 @@ separator, so a collision across contexts is possible (query parameter `a-b` ver
 - **Root:** H1 API title; H2 tag group (or ungrouped tag, and "Other operations"); H3 tag.
 - **Schema:** H1 only.
 
-Field names are never headings. In field tables, each row starts with
-`<th scope="row" aria-labelledby="{field id}">`, so the row header's accessible name is the
-field name; its type and requiredness follow inside the same cell. Fields outside tables are
+Field names are never headings. In field tables, the table block makes each row's first cell
+a row header named by the field name's element (`aria-labelledby="{field id}"`); its type and
+requiredness follow inside the same cell. Fields outside tables are
 `section.field` elements led by `.field-name`. Headings never skip a level and never
 appear in table cells; the tests enforce this for both bundles.
 
@@ -132,6 +132,15 @@ title, description, `template: api-reference` and canonical link (AEM does not i
 `head.html` into static HTML from the code bus). The body has the skip link, an empty
 `<header>` and `<footer>` for the shared blocks, and `main` with three sections: navigation,
 documentation (`#api-main`) and, when there are examples, the example rail.
+
+Tables are `table` blocks in the same markup authors produce: one `div` per row and one per
+cell, never a nested `<table>`. The block turns the first row into column headers and the
+first column into row headers, naming each row header by the first element with an ID in its
+cell. Every generated table is emitted already marked as a block
+(`div.table.block[data-block-name="table"]`) and sits inside a `<section>`, never directly in
+a page section: parameter tables are grouped with their heading in `section.parameters`, and
+the schema index table in a `section`. `decorateBlocks()` therefore never re-decorates them or
+wraps their cells in paragraphs.
 
 Field tables (`Parameter`/`Header`/`Property | Description`) put the name, Type,
 requiredness and Format in the first cell (plus Deprecated for properties), and the
