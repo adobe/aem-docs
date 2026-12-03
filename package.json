@@ -27,7 +27,7 @@
   },
   "homepage": "https://github.com/adobe/aem-docs#readme",
   "devDependencies": {
-    "@babel/eslint-parser": "7.29.13",
+    "@babel/eslint-parser": "7.29.17",
     "@playwright/test": "1.65.2",
     "eslint": "8.57.1",
     "eslint-config-airbnb-base": "15.0.0",
